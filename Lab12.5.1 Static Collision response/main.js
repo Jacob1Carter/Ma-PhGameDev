@@ -45,7 +45,7 @@ const ball = {
     position: [0.0, 0.8, 0.0],
     velocity: [0.0, -0.6, 0.0],
     radius: 0.1,
-    colour: [0.25, 0.4, 0.7, 1.0]
+    colour: [58/255, 30/255, 62/255, 1.0]
 };
 
 const ground = {
@@ -54,7 +54,7 @@ const ground = {
     height: 0.55,
     breadth: 0.0,
     colour: [0.0, 0.7, 0.2, 1.0],
-    normal: [0.0, 1.0, 0.0]
+    normal: [0.02, 1.0, 0.0]
 }
 
 function createBallGeometrey(radius, segments=32) {
@@ -78,8 +78,8 @@ function createGroundGeometery(g) {
     const halfH = g.height / 2;
 
     const verticies = [
-        g.position[0] - halfW, g.position[1] + halfH, g.position[2],
-        g.position[0] + halfW, g.position[1] + halfH, g.position[2],
+        g.position[0] - halfW, g.position[1] + halfH + 0.02, g.position[2],
+        g.position[0] + halfW, g.position[1] + halfH - 0.02, g.position[2],
         g.position[0] + halfW, g.position[1] - halfH, g.position[2],
         g.position[0] - halfW, g.position[1] - halfH, g.position[2],
     ]
