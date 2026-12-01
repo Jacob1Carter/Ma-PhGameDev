@@ -1,3 +1,30 @@
+// Define vertex and fragment shaders for the light source
+const lightVertexShader =
+`#version 300 es
+precision mediump float;
+
+in vec3 aPosition;
+
+uniform mat4 uModel;
+uniform mat4 uView;
+uniform mat4 uProjection;
+
+void main() {
+  gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
+}`;
+
+const lightFragmentShader =
+`#version 300 es
+precision mediump float;
+
+out vec4 fragColour;
+
+uniform vec3 uLightColour;
+
+void main() {
+  fragColour = vec4(uLightColour, 1.0);
+}`;
+
 // Define vertex shader
 const vertexShader = 
 `#version 300 es
@@ -46,27 +73,88 @@ in vec3 vPosition;
 out vec4 fragColour;
 
 uniform sampler2D uTexture;
+uniform vec3 uCameraPosition;
+
+// Material coefficients
 uniform float uKa;
-uniform vec3 uLightPosition;
-uniform vec3 uLightColour;
-
 uniform float uKd;
+uniform float uKs;
+uniform float uShininess;
 
-void main() {
-    // Object color
-    vec4 objectColour = texture(uTexture, vTexCoords);
+// Light struct
+struct Light {
+    vec3 position;
+    vec3 colour;
+    float constant;
+    float linear;
+    float quadratic;
+};
+
+// Number of lights
+uniform int uNumLights;
+
+// Array of lights
+uniform Light uLights[16];
+
+int type;
+vec3 direction;
+float cutoff;
+
+// Function to compute the lighting
+vec3 computeLighting(Light light, vec3 N, vec3 V, vec3 objectColour){
+    // Light vector
+    vec3 L = normalize(light.position - vPosition);
+
+    // Attenuation
+    float distance = length(light.position - vPosition);
+    float attenuation = 1.0 / (
+        light.constant +
+        light.linear * distance +
+        light.quadratic * distance * distance
+    );
+
+    // Spotlight intensity
+    float intensity = 1.0;
+    if (light.type == 1) {
+        float theta = dot(-L, normalize(light.direction));
+        if (theta < light.cutoff) {
+            intensity = 0.0;
+        }
+    }
 
     // Ambient light
-    vec3 ambient = uKa * objectColour.rgb;
+    vec3 ambient = uKa * objectColour;
 
     // Diffuse light
+    vec3 diffuse = uKd * max(dot(N, L), 0.0) * light.colour * objectColour;
+
+    // Specular light
+    vec3 H = normalize(L + V);
+    float spec = pow(max(dot(N, H), 0.0), uShininess);
+    vec3 specular = uKs * spec * light.colour;
+
+    // Output fragment colour
+    return attenuation * (ambient + intensity * (diffuse + specular));
+}
+
+// Main fragment shader function
+void main() {
+
+    // Object colour
+    vec4 objectColour = texture(uTexture, vTexCoords);
+
+    // Lighting vectors
     vec3 N = normalize(vNormal);
-    vec3 L = normalize(uLightPosition - vPosition);
-    float diff = max(dot(N, L), 0.0);
-    vec3 diffuse = uKd * diff * uLightColour * objectColour.rgb;
+    vec3 V = normalize(uCameraPosition - vPosition);
+
+    // Calculate lighting for each light source
+    vec3 lighting = vec3(0.0);
+    for (int i = 0; i < uNumLights; i++) {
+        lighting += computeLighting(uLights[i], N, V, objectColour.rgb);
+    }
 
     // Fragment colour
-    fragColour = vec4(diffuse, objectColour.a);
+    fragColour = vec4(lighting, objectColour.a);
 }`;
 
 
@@ -76,6 +164,7 @@ const gl = initWebGL(canvas);
 
 // Create WebGL program 
 const program = createProgram(gl, vertexShader, fragmentShader);
+const lightProgram = createProgram(gl, lightVertexShader, lightFragmentShader);
 
 // Set the shader program
 gl.useProgram(program);
@@ -148,8 +237,13 @@ const cubes = [];
 for (let i = 0; i < 5; i++) {
   for (let j = 0; j < 5; j++) {
       cubes.push({
-        position  : [3 * i, 0, -3 * j],
-        kd        : 0.7,
+        position   : [3 * i, 0, -3 * j],
+        kd         : 0.7,
+        ka         : 0.2,
+        ks        : 1.0,
+        shininess : 32,
+        turnMat    : [Math.random(), Math.random(), Math.random()],
+        turnPerSec : Math.random()*1
       });
   }
 }
@@ -159,7 +253,7 @@ const numCubes = cubes.length;
 const cubeMesh = createMesh(gl, program, vertices, indices);
 
 // Load texture
-const texture = loadTexture(gl, "assets/crate.png");
+const texture = loadTexture(gl, "assets/mario_small.png");
 
 // --- CORE LOOP FUNCTIONS ---
 let lastTimestamp = 0;
@@ -193,6 +287,18 @@ camera.eye = [6, 2, 5];
 const input = new Input(canvas);
 const light = new Light();
 light.position = [6, 2, 0];
+
+const lightSources = new LightSources();
+lightSources.addLight(light);
+
+// Yellow light
+const yellowLight = new Light(1);
+yellowLight.position = [9, 3, -9];
+yellowLight.colour = [1, 1, 0];
+lightSources.addLight(yellowLight);
+
+// Send light source properties to the shader
+lightSources.toShader(gl, program);
 
 // Render function
 function render(timestamp) {
@@ -229,7 +335,9 @@ function render(timestamp) {
 
     const modelLocation = gl.getUniformLocation(program, "uModel");
     const textureLocation = gl.getUniformLocation(program, "uTexture");
-
+    
+    // Send camera position to the shader
+    gl.uniform3fv(gl.getUniformLocation(program, "uCameraPosition"), camera.eye);
 
     /*
     for (const prim of modelPrimitives) {
@@ -253,11 +361,11 @@ function render(timestamp) {
     // Draw the cubes
     for (let i=0; i<numCubes; i++) {
         // Calculate the model matrix
-        const rotationsPerSecond = 1/3
-        const angle = rotationsPerSecond * timestamp * 2 * Math.PI * 0.001;
+        //const rotationsPerSecond = 1/3 * (Math.random()/60)
+        const angle = cubes[i].turnPerSec * timestamp * 2 * Math.PI * 0.001;
         const model = new Mat4()
             .translate(cubes[i].position)
-            .rotate([1, 1, 1], angle)
+            .rotate(cubes[i].turnMat, angle)
             .scale([0.5, 0.5, 0.5]);
         
         // Send the model matrix to the shaders
@@ -265,10 +373,34 @@ function render(timestamp) {
 
         // Send object light properties to the shader
         gl.uniform1f(gl.getUniformLocation(program, "uKd"), cubes[i].kd);
+        gl.uniform1f(gl.getUniformLocation(program, "uKa"), cubes[i].ka);
+        gl.uniform1f(gl.getUniformLocation(program, "uKs"), cubes[i].ks);
+        gl.uniform1f(gl.getUniformLocation(program, "uShininess"), cubes[i].shininess);
 
         gl.bindVertexArray(cubeMesh);
         gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
     }//
+
+    gl.useProgram(lightProgram);
+
+    for (let i=0; i<lightSources.lights.length; i++) {
+        // Calculate model matrix for light source
+        const model = new Mat4()
+            .translate(lightSources.lights[i].position)
+            .scale([0.1, 0.1, 0.1]);
+
+        // Send model, view and projection matrices to the shaders
+        gl.uniformMatrix4fv(gl.getUniformLocation(lightProgram, "uModel"), false, model.m);
+        gl.uniformMatrix4fv(gl.getUniformLocation(lightProgram, "uView"), false, view.m);
+        gl.uniformMatrix4fv(gl.getUniformLocation(lightProgram, "uProjection"), false, projection.m);
+
+        // Send light colour to the shader
+        gl.uniform3fv(gl.getUniformLocation(lightProgram, "uLightColour"), lightSources.lights[i].colour);
+
+        // Draw light source cube
+        gl.bindVertexArray(cubeMesh);
+        gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+    }
 }
 
 // --- MAIN LOOP ---
