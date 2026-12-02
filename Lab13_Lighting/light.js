@@ -1,5 +1,5 @@
 class Light {
-  constructor(type = 0) {
+    constructor(type = 0) {
         this.type = type; // 0 = point, 1 = spot, 2 = directional
         this.position = [0, 0, 0];
         this.colour = [1, 1, 1];
@@ -9,6 +9,7 @@ class Light {
         this.quadratic = 0.05;
         this.direction = [0, -1, 0];
         this.cutoff = Math.cos(50 * Math.PI / 180);
+        this.outerCutoff = Math.cos(52 * Math.PI / 180);
     }
 
     toShader(gl, program, index) {
@@ -23,8 +24,10 @@ class Light {
         gl.uniform1f(gl.getUniformLocation(program, `${prefix}.linear`), this.linear);
         gl.uniform1f(gl.getUniformLocation(program, `${prefix}.quadratic`), this.quadratic);
         gl.uniform1i(gl.getUniformLocation(program, `${prefix}.type`), this.type);
+
         gl.uniform3fv(gl.getUniformLocation(program, `${prefix}.direction`), this.direction);
         gl.uniform1f(gl.getUniformLocation(program, `${prefix}.cutoff`), this.cutoff);
+        gl.uniform1f(gl.getUniformLocation(program, `${prefix}.outerCutoff`), this.outerCutoff);
     }
 }
 

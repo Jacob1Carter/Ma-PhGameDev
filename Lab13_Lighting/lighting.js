@@ -10,7 +10,7 @@ uniform mat4 uView;
 uniform mat4 uProjection;
 
 void main() {
-  gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
+    gl_Position = uProjection * uView * uModel * vec4(aPosition, 1.0);
 }`;
 
 const lightFragmentShader =
@@ -22,7 +22,7 @@ out vec4 fragColour;
 uniform vec3 uLightColour;
 
 void main() {
-  fragColour = vec4(uLightColour, 1.0);
+    fragColour = vec4(uLightColour, 1.0);
 }`;
 
 // Define vertex shader
@@ -88,6 +88,10 @@ struct Light {
     float constant;
     float linear;
     float quadratic;
+    int type;
+    vec3 direction;
+    float cutoff;
+    float outerCutoff;
 };
 
 // Number of lights
@@ -95,10 +99,6 @@ uniform int uNumLights;
 
 // Array of lights
 uniform Light uLights[16];
-
-int type;
-vec3 direction;
-float cutoff;
 
 // Function to compute the lighting
 vec3 computeLighting(Light light, vec3 N, vec3 V, vec3 objectColour){
@@ -113,13 +113,18 @@ vec3 computeLighting(Light light, vec3 N, vec3 V, vec3 objectColour){
         light.quadratic * distance * distance
     );
 
-    // Spotlight intensity
+    // Spotlight
     float intensity = 1.0;
     if (light.type == 1) {
         float theta = dot(-L, normalize(light.direction));
-        if (theta < light.cutoff) {
-            intensity = 0.0;
-        }
+        float epsilon = light.cutoff - light.outerCutoff;
+        intensity = clamp((theta - light.outerCutoff) / epsilon, 0.0, 1.0);
+    }
+
+    // Directional light
+    if (light.type == 2) {
+        L = normalize(-light.direction);
+        attenuation = 1.0;
     }
 
     // Ambient light
@@ -235,8 +240,8 @@ const indices = new Uint16Array([
 // Define cube positions (5x5 grid of cubes)
 const cubes = [];
 for (let i = 0; i < 5; i++) {
-  for (let j = 0; j < 5; j++) {
-      cubes.push({
+    for (let j = 0; j < 5; j++) {
+        cubes.push({
         position   : [3 * i, 0, -3 * j],
         kd         : 0.7,
         ka         : 0.2,
@@ -244,8 +249,8 @@ for (let i = 0; i < 5; i++) {
         shininess : 32,
         turnMat    : [Math.random(), Math.random(), Math.random()],
         turnPerSec : Math.random()*1
-      });
-  }
+        });
+    }
 }
 const numCubes = cubes.length;
 
@@ -253,7 +258,7 @@ const numCubes = cubes.length;
 const cubeMesh = createMesh(gl, program, vertices, indices);
 
 // Load texture
-const texture = loadTexture(gl, "assets/mario_small.png");
+const texture = loadTexture(gl, "assets/crate.png");
 
 // --- CORE LOOP FUNCTIONS ---
 let lastTimestamp = 0;
@@ -296,6 +301,12 @@ const yellowLight = new Light(1);
 yellowLight.position = [9, 3, -9];
 yellowLight.colour = [1, 1, 0];
 lightSources.addLight(yellowLight);
+
+//Directional light
+const directionalLight = new Light(2);
+directionalLight.colour = [1, 0, 1];
+directionalLight.direction = [2, -1, -1];
+lightSources.addLight(directionalLight);
 
 // Send light source properties to the shader
 lightSources.toShader(gl, program);
@@ -384,6 +395,7 @@ function render(timestamp) {
     gl.useProgram(lightProgram);
 
     for (let i=0; i<lightSources.lights.length; i++) {
+        if (lightSources.lights[i].type === 2) continue;
         // Calculate model matrix for light source
         const model = new Mat4()
             .translate(lightSources.lights[i].position)
